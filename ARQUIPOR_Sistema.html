@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<title>ARQUIPOR · Sistema</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#eceeed;--pn:#fff;--ink:#16211f;--mu:#5d6b68;--ln:#d5dad8;--br:#173d36;--ac:#b5832a;--sf:#e4ebe8;--er:#b3261e;--ok:#1d7a4b}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1514;--pn:#18211f;--ink:#e8eeec;--mu:#93a39f;--ln:#2b3936;--br:#2f6b5e;--ac:#d9a645;--sf:#202c29;--er:#ff8a80;--ok:#6fd49c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:500 14px/1.45 system-ui,sans-serif}
+.app{display:grid;grid-template-columns:210px 1fr;min-height:100vh}
+aside{background:var(--br);color:#fff;padding:20px 12px;position:sticky;top:0;height:100vh}
+.logo{font-weight:800;font-size:21px;letter-spacing:.14em;padding:0 8px 16px}
+nav button{display:block;width:100%;text-align:left;background:none;border:0;color:#fff;opacity:.8;padding:10px;border-radius:8px;cursor:pointer;font:inherit;font-weight:600}
+nav button.on{background:rgba(255,255,255,.16);opacity:1;box-shadow:inset 3px 0 var(--ac)}
+main{padding:24px clamp(12px,3vw,36px);max-width:1100px}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:16px;margin:0 0 10px}.sub{color:var(--mu);margin:0 0 16px}
+.card{background:var(--pn);border:1px solid var(--ln);border-radius:10px;padding:16px;margin-bottom:14px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+label{display:block;font-weight:700;font-size:12px;margin-bottom:3px}
+input,select,textarea{width:100%;padding:8px;font:inherit;color:var(--ink);background:var(--bg);border:1.5px solid var(--ln);border-radius:7px}
+.b{font:inherit;font-weight:700;padding:8px 14px;border-radius:7px;border:1.5px solid var(--ln);background:var(--pn);color:var(--ink);cursor:pointer}
+.b.p{background:var(--br);border-color:var(--br);color:#fff}.b.s{padding:4px 8px;font-size:12px}.b.d{color:var(--er)}
+.bt{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+table{width:100%;border-collapse:collapse}th,td{padding:6px;border-bottom:1px solid var(--ln);text-align:left;white-space:nowrap}th{font-size:12px;color:var(--mu)}.r{text-align:right}
+.w{overflow-x:auto}td input{min-width:70px}
+.tot{background:var(--br);color:#fff;border-radius:8px;padding:10px 14px;font-weight:800;font-size:18px;display:flex;justify-content:space-between;margin-top:10px}
+.fm{font-size:12.5px;color:var(--mu);background:var(--sf);border-radius:7px;padding:8px 10px;margin-top:6px;overflow-x:auto;white-space:nowrap}
+.k{background:var(--sf);border-radius:9px;padding:10px}.k b{display:block;font-size:20px}.k span{font-size:12px;color:var(--mu)}
+.mu{color:var(--mu)}.ok{color:var(--ok)}.er{color:var(--er)}
+#st{position:fixed;top:0;left:210px;right:0;padding:6px 14px;font-size:13px;font-weight:700;z-index:5}
+#st.e{background:var(--er);color:#fff}#st.o{background:var(--ok);color:#fff}#st.w{background:var(--ac);color:#111}
+#st:empty{display:none}
+details{border:1px solid var(--ln);border-radius:9px;margin-bottom:8px;background:var(--pn)}summary{padding:10px 12px;cursor:pointer;font-weight:700}
+.in{padding:0 12px 12px}.bar{height:12px;background:var(--sf);border-radius:5px}.bar i{display:block;height:100%;background:var(--ac);border-radius:5px}
+@media(max-width:760px){.app{grid-template-columns:1fr}aside{position:static;height:auto;padding:8px}#st{left:0}
+nav{display:flex;flex-wrap:wrap;gap:2px}nav button{width:auto;padding:7px 9px}.logo{padding:0 8px 6px}}
+</style></head><body>
+<div id="st"></div>
+<div class="app"><aside><div class="logo">ARQUIPOR</div><nav id="nav"></nav></aside><main id="v"></main></div>
+<script>
+const $=s=>document.querySelector(s),usd=n=>'$'+(Number(n)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fx=n=>String(Math.round(n*1e6)/1e6),uid=()=>'r'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const N=v=>v===''||v==null?NaN:Number(v),today=()=>new Date().toISOString().slice(0,10);
+/* ===== Conexión (la URL y el token se guardan solo en este dispositivo, la información va a Google Sheets) ===== */
+let CN={url:'',token:''};try{CN=JSON.parse(localStorage.getItem('arq_cn'))||CN}catch(e){}
+function st(t,k){const e=$('#st');e.textContent=t;e.className=k||'';if(k==='o')setTimeout(()=>{if(e.textContent===t)st('')},2500)}
+async function api(action,sheet,p={}){
+  if(!CN.url||!CN.token)throw new Error('Falta configurar la conexión (menú Configuración).');
+  let r;try{r=await fetch(CN.url,{method:'POST',body:JSON.stringify({token:CN.token,action,sheet,...p})})}
+  catch(e){throw new Error('Sin conexión con Google Sheets. Los datos NO se guardaron.')}
+  const j=await r.json().catch(()=>({ok:false,error:'Respuesta no válida del servicio'}));
+  if(!j.ok)throw new Error(j.error);return j}
+async function guardar(sheet,rows){try{await api('save',sheet,{rows});st('Guardado en Google Sheets ✓','o');return true}catch(e){st('Error: '+e.message,'e');return false}}
+async function borrar(sheet,ids){try{await api('delete',sheet,{ids});st('Eliminado ✓','o');return true}catch(e){st('Error: '+e.message,'e');return false}}
+/* ===== Estado ===== */
+const DEF={arcPrice:5.21,blockPrice:3.52,blockExtra:10};
+let DB={cfg:{...DEF},cot:[],ven:[],lis:{vendedores:[],pagos:['EFECTIVO','TARJETA','TRANSFERENCIA','CHEQUE','CRÉDITO']},liq:[],gas:[]},loaded=false;
+async function cargar(){
+  if(!CN.url){st('Configura la conexión para usar el sistema.','w');return}
+  try{st('Cargando datos…','w');
+    const [c,co,ve,li,lq,ga]=await Promise.all(['CONFIG_PRECIOS','COTIZACIONES','VENTAS','LISTAS','LIQUIDACIONES','GASTOS'].map(s=>api('list',s)));
+    if(c.rows[0])DB.cfg={arcPrice:+c.rows[0].arcPrice,blockPrice:+c.rows[0].blockPrice,blockExtra:+c.rows[0].blockExtra};
+    DB.cot=co.rows.map(r=>({...r,total:+r.total}));
+    DB.ven=ve.rows.map(r=>({...r,n:+r.n,total:+r.total,gc:r.gc==='true'})).sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||'')||a.n-b.n);
+    if(li.rows[0]){const l=li.rows[0];DB.lis={vendedores:JSON.parse(l.vendedores||'[]'),pagos:JSON.parse(l.pagos||'[]')}}
+    DB.gas=ga.rows.map(r=>({...r,m:+r.m,x:r.x==='true'}));
+    DB.liq=lq.rows.map(r=>({...r,rec:r.rec===''?null:+r.rec,items:DB.gas.filter(g=>g.liq===r.id),_rm:[]}));
+    loaded=true;st('Datos cargados ✓','o')}catch(e){st('Error al cargar: '+e.message,'e')}
+  go(cur)}
+/* ===== Lógica original del cotizador (sin cambios) ===== */
+function calcArc(i,c){const t=N(i.thick),w=N(i.width),inn=N(i.inner),bt=N(i.bthick),ref=i.mode==='internal'?w:inn;
+  const arc=c.arcPrice*t*w,blockLen=ref+c.blockExtra/100,block=c.blockPrice*bt*blockLen;return{t,w,inn,bt,ref,arc,blockLen,block,total:arc+block}}
+const sumWin=r=>r.reduce((s,x)=>s+(Number(x.p)||0)*(Number(x.q)||0),0);
+function chk(v,z){if(v===''||v==null)return'Obligatorio';const n=Number(v);if(!isFinite(n))return'Número inválido';if(n<0)return'Sin negativos';if(!z&&n===0)return'Mayor que 0';return''}
+const DR=()=>[{n:'Moldura',p:'',q:1},{n:'Columna',p:'',q:2},{n:'Capitel',p:'',q:2},{n:'Arco',p:'',q:1}];
+let rows=DR(),A={mode:'internal',thick:'',width:'',inner:'',bthick:'',man:false};
+/* ===== Navegación ===== */
+const M=[['home','Inicio'],['arc','Arcos y bloques'],['win','Ventanas'],['ven','Ventas'],['gas','Gastos'],['cfg','Configuración']];let cur='home';
+function go(id){cur=id;$('#nav').innerHTML=M.map(m=>`<button data-i="${m[0]}" class="${m[0]===id?'on':''}">${m[1]}</button>`).join('');
+  $('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.i));({home:vHome,arc:vArc,win:vWin,ven:vVen,gas:vGas,cfg:vCfg})[id]($('#v'));scrollTo(0,0)}
+function histHTML(t){const l=DB.cot.filter(h=>h.tipo===t).sort((a,b)=>b.fecha.localeCompare(a.fecha));
+  return l.length?`<div class="w"><table><tr><th>Fecha</th><th>Detalle</th><th class="r">Total</th><th></th></tr>${l.map(h=>`<tr><td>${esc(h.fecha.slice(0,16).replace('T',' '))}</td><td>${esc(h.detalle)}</td><td class="r"><b>${usd(h.total)}</b></td><td><button class="b s d" data-dc="${h.id}">Eliminar</button></td></tr>`).join('')}</table></div>`:'<p class="mu">Sin cálculos guardados.</p>'}
+function bindH(box,t){box.innerHTML=histHTML(t);box.querySelectorAll('[data-dc]').forEach(b=>b.onclick=async()=>{if(await borrar('COTIZACIONES',[b.dataset.dc])){DB.cot=DB.cot.filter(x=>x.id!==b.dataset.dc);bindH(box,t)}})}
+async function saveCot(tipo,total,detalle,datos,box){const r={id:uid(),fecha:new Date().toISOString(),tipo,detalle,total,datos:JSON.stringify(datos)};if(await guardar('COTIZACIONES',[r])){DB.cot.push(r);bindH(box,tipo)}}
+/* ===== Inicio ===== */
+function vHome(v){const mes=today().slice(0,7),vm=DB.ven.filter(r=>(r.fecha||'').startsWith(mes)),gm=DB.liq.flatMap(l=>l.items).filter(i=>!i.x&&(i.f||'').startsWith(mes));
+  v.innerHTML=`<h1>Panel principal</h1><p class="sub">Todo se guarda en tu Google Sheet.</p><div class="g">
+  <div class="k"><b>${usd(vm.reduce((s,r)=>s+r.total,0))}</b><span>Ventas del mes (${vm.length} documentos)</span></div>
+  <div class="k"><b>${usd(gm.reduce((s,i)=>s+i.m,0))}</b><span>Gastos del mes</span></div>
+  <div class="k"><b>${DB.cot.length}</b><span>Cotizaciones guardadas</span></div>
+  <div class="k"><b>${DB.liq.length}</b><span>Liquidaciones</span></div></div>
+  <div class="card" style="margin-top:14px"><h2>Precios vigentes</h2><p>Arco ${usd(DB.cfg.arcPrice)}/cm · Bloque ${usd(DB.cfg.blockPrice)}/cm · Adicional ${DB.cfg.blockExtra} cm</p></div>`}
+/* ===== Arcos y bloques ===== */
+function vArc(v){const c=DB.cfg,ids=['thick','width','inner','bthick'];
+  v.innerHTML=`<h1>Arcos y bloques de arco</h1><p class="sub">Grosores en cm, medidas en m.</p>
+  <div class="card"><div class="g"><label><input type="radio" name="mo" value="internal" style="width:auto"> Medida interna</label><label><input type="radio" name="mo" value="external" style="width:auto"> Medida externa (indicar también la interna)</label></div></div>
+  <div class="card"><div class="g"><div><label>Grosor del arco (cm)</label><input type="number" id="thick" step="any"><small class="er" id="e-thick"></small></div>
+  <div><label id="wl">Medida del arco (m)</label><input type="number" id="width" step="any"><small class="er" id="e-width"></small></div>
+  <div id="ib"><label>Medida INTERNA (m)</label><input type="number" id="inner" step="any"><small class="er" id="e-inner"></small></div>
+  <div><label>Grosor del bloque (cm)</label><input type="number" id="bthick" step="any"><small class="er" id="e-bthick"></small><small class="mu" id="bh"></small></div></div>
+  <div class="bt"><button class="b" id="same">Grosor automático del bloque</button><button class="b" id="clr">Limpiar</button></div></div>
+  <div class="card" id="res"></div><div class="card"><h2>Cálculos guardados</h2><div id="hi"></div></div>`;
+  v.querySelectorAll('[name=mo]').forEach(r=>{r.checked=r.value===A.mode;r.onchange=()=>{A.mode=r.value;u()}});
+  ids.forEach(k=>{$('#'+k).value=A[k];$('#'+k).oninput=u});$('#bthick').oninput=()=>{A.man=$('#bthick').value!=='';u()};
+  $('#same').onclick=()=>{A.man=false;u()};$('#clr').onclick=()=>{A={mode:A.mode,thick:'',width:'',inner:'',bthick:'',man:false};vArc(v)};
+  bindH($('#hi'),'arc');
+  function u(){if(!A.man){const t=$('#thick').value;$('#bthick').value=t!==''&&!chk(t)?fx(Number(t)+c.blockExtra):''}
+    $('#bh').textContent=A.man?'Editado manualmente.':'Automático: grosor del arco + '+fx(c.blockExtra)+' cm';
+    ids.forEach(k=>A[k]=$('#'+k).value);const ex=A.mode==='external';$('#ib').style.display=ex?'':'none';
+    $('#wl').textContent=ex?'Medida EXTERNA (m)':'Medida INTERNA (m)';
+    const need=['thick','width','bthick'].concat(ex?['inner']:[]);let ok=true;ids.forEach(k=>$('#e-'+k).textContent='');
+    need.forEach(k=>{const m=chk(A[k]);if(m){ok=false;if(A[k]!=='')$('#e-'+k).textContent=m}});
+    if(ex&&ok&&N(A.inner)>N(A.width)){ok=false;$('#e-inner').textContent='La interna no puede ser mayor que la externa'}
+    const R=$('#res');if(!ok){R.innerHTML='<p class="mu">Completa las medidas para ver la cotización.</p>';return}
+    const r=calcArc(A,c),d=fx;
+    R.innerHTML=`<h2>Cotización</h2><table><tr><td>Arco</td><td class="r"><b>${usd(r.arc)}</b></td></tr><tr><td>Bloque de arco</td><td class="r"><b>${usd(r.block)}</b></td></tr></table><div class="tot"><span>TOTAL ARCO + BLOQUE</span><span>${usd(r.total)}</span></div>
+    <div class="fm">Arco = ${usd(c.arcPrice)}/cm × ${d(r.t)} cm × ${d(r.w)} m = ${usd(r.arc)}</div>
+    <div class="fm">Bloque = ${usd(c.blockPrice)}/cm × ${d(r.bt)} cm × ${d(r.blockLen)} m = ${usd(r.block)}</div><div class="bt"><button class="b p" id="sv">Guardar cálculo</button></div>`;
+    $('#sv').onclick=()=>saveCot('arc',r.total,`${ex?'Externa':'Interna'} ${d(r.w)} m${ex?' (interna '+d(r.inn)+' m)':''} · arco ${d(r.t)} cm · bloque ${d(r.bt)} cm · arco ${usd(r.arc)} + bloque ${usd(r.block)}`,{...A},$('#hi'))}
+  u()}
+/* ===== Ventanas ===== */
+function vWin(v){v.innerHTML=`<h1>Calculadora de ventanas</h1><p class="sub">Precio unitario y cantidad de cada elemento.</p>
+  <div class="card"><div class="w"><table><thead><tr><th>Elemento</th><th>Precio unit.</th><th>Cantidad</th><th class="r">Subtotal</th><th></th></tr></thead><tbody id="rw"></tbody></table></div>
+  <div class="bt"><button class="b" id="add">Agregar elemento</button><button class="b" id="imp">Traer precio del arco calculado</button><button class="b" id="cl">Limpiar precios</button><button class="b" id="nw">Nuevo cálculo</button></div><small class="mu" id="im"></small></div>
+  <div class="card" id="tt"></div><div class="card"><h2>Ventanas guardadas</h2><div id="hi"></div></div>`;
+  bindH($('#hi'),'win');
+  function dr(){$('#rw').innerHTML=rows.map((r,i)=>`<tr data-i="${i}"><td><input data-f="n" value="${esc(r.n)}"></td><td><input type="number" step="any" data-f="p" value="${esc(r.p)}"></td><td><input type="number" step="any" data-f="q" value="${esc(r.q)}"></td><td class="r" data-s></td><td><button class="b s" data-rm>Quitar</button></td></tr>`).join('');
+    $('#rw').querySelectorAll('input').forEach(x=>x.oninput=()=>{rows[+x.closest('tr').dataset.i][x.dataset.f]=x.value;cw()});
+    $('#rw').querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{rows.splice(+b.closest('tr').dataset.i,1);dr()});cw()}
+  function cw(){let bad=0;$('#rw').querySelectorAll('tr').forEach(tr=>{const r=rows[+tr.dataset.i],m=chk(r.p,1)||chk(r.q,1);if(m)bad++;tr.querySelector('[data-s]').textContent=m?'—':usd(r.p*r.q)});
+    const ok=rows.filter(r=>!chk(r.p,1)&&!chk(r.q,1)),t=sumWin(ok);
+    $('#tt').innerHTML=`<div class="tot"><span>TOTAL DE VENTANA</span><span>${usd(t)}</span></div><div class="fm">${ok.length?ok.map(r=>`${esc(r.n||'Elemento')}: ${usd(+r.p)} × ${fx(+r.q)}`).join(' + ')+' = '+usd(t):'Introduce precios.'}${bad?' · '+bad+' fila(s) incompletas no se suman':''}</div><div class="bt"><button class="b p" id="sv" ${ok.length?'':'disabled'}>Guardar cálculo</button></div>`;
+    $('#sv').onclick=()=>saveCot('win',t,ok.map(r=>`${r.n||'Elemento'} ${fx(+r.q)}×${usd(+r.p)}`).join(', '),ok,$('#hi'))}
+  $('#add').onclick=()=>{rows.push({n:'',p:'',q:1});dr()};$('#cl').onclick=()=>{rows.forEach(r=>{r.p='';r.q=1});dr()};$('#nw').onclick=()=>{rows=DR();dr()};
+  $('#imp').onclick=()=>{if(chk(A.thick)||chk(A.width)){$('#im').textContent='Primero ingresa grosor y ancho en “Arcos y bloques”.';return}
+    const p=DB.cfg.arcPrice*N(A.thick)*N(A.width);let r=rows.find(x=>x.n.trim().toLowerCase()==='arco');if(!r){r={n:'Arco',p:'',q:1};rows.push(r)}
+    r.p=String(Math.round(p*1e8)/1e8);dr();$('#im').textContent='Precio del arco importado: '+usd(p)};
+  dr()}
+/* ===== Ventas ===== */
+const calcV=r=>{const t=+r.total||0,sub=r.gc?t/1.12:t/1.13;return{sub,iva:sub*.13,ret:r.gc?sub*.01:0}};
+const tipo=d=>(d||'').startsWith('DTE-01')?'CONSUMIDOR FINAL':(d||'').startsWith('DTE-03')?'COMPROBANTE CRÉDITO FISCAL':'';
+let EV=null;
+function vVen(v){const vs=[...new Set([...DB.lis.vendedores,...DB.ven.map(r=>r.vendedor)].filter(Boolean))].sort();
+  v.innerHTML=`<h1>Control de ventas</h1><p class="sub">Subtotal, IVA e IVA retenido se calculan solos (total ÷ 1.13, o ÷ 1.12 si es Gran Contribuyente).</p>
+  <div class="card"><h2 id="ft">Nueva venta</h2><div class="g">
+  <div><label>Fecha</label><input type="date" id="f_fecha"></div><div><label>Cliente</label><input id="f_cliente"></div><div><label>Número DTE</label><input id="f_dte"></div>
+  <div><label>Código de generación</label><input id="f_codigo"></div><div><label>Total ($)</label><input type="number" step="0.01" id="f_total"></div>
+  <div><label>Forma de pago</label><select id="f_pago"><option></option>${DB.lis.pagos.map(p=>`<option>${esc(p)}</option>`).join('')}</select></div>
+  <div><label>Vendedor</label><input id="f_vendedor" list="dv"><datalist id="dv">${vs.map(x=>`<option value="${esc(x)}">`).join('')}</datalist></div>
+  <div><label>Comentarios</label><input id="f_comentarios"></div><div><label>Gran contribuyente</label><select id="f_gc"><option value="0">No</option><option value="1">Sí</option></select></div></div>
+  <div class="bt"><button class="b p" id="sv">Guardar venta</button><button class="b" id="cn">Cancelar edición</button></div></div>
+  <div class="card"><div class="g"><div><label>Mes</label><select id="fm"></select></div><div><label>Buscar</label><input id="q"></div></div><div id="kp"></div><div class="w"><table id="tb"></table></div></div>`;
+  const F=['fecha','cliente','dte','codigo','total','pago','vendedor','comentarios'];
+  function fill(r){F.forEach(k=>$('#f_'+k).value=r?r[k]:'');$('#f_gc').value=r&&r.gc?'1':'0';if(!r)$('#f_fecha').value=today();$('#ft').textContent=r?'Editando venta N° '+r.n:'Nueva venta';EV=r?r.id:null}
+  fill(null);$('#cn').onclick=()=>fill(null);
+  $('#sv').onclick=async()=>{const g=k=>$('#f_'+k).value.trim();
+    if(!g('fecha')||!(+g('total')>0))return st('Falta la fecha o el total.','e');
+    const old=DB.ven.find(r=>r.id===EV),r={id:EV||uid(),n:old?old.n:DB.ven.reduce((m,x)=>Math.max(m,x.n),0)+1,fecha:g('fecha'),cliente:g('cliente'),dte:g('dte'),codigo:g('codigo').toUpperCase(),total:+g('total'),pago:g('pago'),vendedor:g('vendedor').toUpperCase(),comentarios:g('comentarios'),gc:g('gc')==='1'};
+    if(/^DTE-/i.test(r.dte)&&DB.ven.some(x=>x.dte===r.dte&&x.id!==r.id))return st('Ya existe una venta con ese DTE.','e');
+    if(await guardar('VENTAS',[r])){DB.ven=DB.ven.filter(x=>x.id!==r.id).concat(r).sort((a,b)=>(a.fecha||'').localeCompare(b.fecha||'')||a.n-b.n);fill(null);tb()}};
+  const ms=[...new Set(DB.ven.map(r=>(r.fecha||'').slice(0,7)).filter(Boolean))].sort().reverse();
+  $('#fm').innerHTML='<option value="">Todos</option>'+ms.map(m=>`<option>${m}</option>`).join('');$('#fm').onchange=$('#q').oninput=tb;
+  function tb(){const m=$('#fm').value,q=$('#q').value.toLowerCase(),L=DB.ven.filter(r=>(!m||(r.fecha||'').startsWith(m))&&(!q||[r.cliente,r.dte,r.vendedor,r.codigo].join(' ').toLowerCase().includes(q)));
+    let T=0,S=0,I=0,R=0;const by={};L.forEach(r=>{const c=calcV(r);T+=r.total;S+=c.sub;I+=c.iva;R+=c.ret;const k=r.vendedor||'(SIN VENDEDOR)';by[k]=by[k]||{n:0,t:0};by[k].n++;by[k].t+=r.total});
+    $('#kp').innerHTML=`<div class="g" style="margin:10px 0"><div class="k"><b>${usd(T)}</b><span>Total ventas</span></div><div class="k"><b>${L.length}</b><span>Documentos</span></div><div class="k"><b>${usd(L.length?T/L.length:0)}</b><span>Ticket promedio</span></div><div class="k"><b>${usd(S)}</b><span>Subtotal</span></div><div class="k"><b>${usd(I)}</b><span>IVA</span></div><div class="k"><b>${usd(R)}</b><span>IVA retenido</span></div></div>
+    <div class="w"><table><tr><th>Vendedor</th><th class="r">Docs</th><th class="r">Total</th><th class="r">%</th></tr>${Object.entries(by).sort((a,b)=>b[1].t-a[1].t).map(([k,x])=>`<tr><td>${esc(k)}</td><td class="r">${x.n}</td><td class="r">${usd(x.t)}</td><td class="r">${T?(x.t/T*100).toFixed(1):0}%</td></tr>`).join('')}</table></div>`;
+    $('#tb').innerHTML='<tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>DTE</th><th class="r">Subtotal</th><th class="r">IVA</th><th class="r">IVA ret.</th><th class="r">Total</th><th>Tipo</th><th>Pago</th><th>Vendedor</th><th></th></tr>'+
+    L.slice(-300).reverse().map(r=>{const c=calcV(r);return`<tr><td>${r.n}</td><td>${esc(r.fecha)}</td><td>${esc(r.cliente)}</td><td>${esc(r.dte)}</td><td class="r">${usd(c.sub)}</td><td class="r">${usd(c.iva)}</td><td class="r">${usd(c.ret)}</td><td class="r">${usd(r.total)}</td><td>${tipo(r.dte)}</td><td>${esc(r.pago)}</td><td>${esc(r.vendedor)}</td><td><button class="b s" data-e="${r.id}">Editar</button> <button class="b s d" data-d="${r.id}">✕</button></td></tr>`}).join('');
+    $('#tb').querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{fill(DB.ven.find(r=>r.id===b.dataset.e));scrollTo(0,0)});
+    $('#tb').querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{if(!b.dataset.ok){b.dataset.ok=1;b.textContent='¿Seguro?';return}if(await borrar('VENTAS',[b.dataset.d])){DB.ven=DB.ven.filter(r=>r.id!==b.dataset.d);tb()}})}
+  tb()}
+/* ===== Gastos y liquidaciones ===== */
+const sortL=()=>DB.liq.slice().sort((a,b)=>(a.desde||'9').localeCompare(b.desde||'9')),numL=l=>String(sortL().indexOf(l)+1).padStart(3,'0'),totL=l=>l.items.reduce((s,i)=>s+(+i.m||0),0);
+let GV='l';
+function vGas(v){v.innerHTML=`<h1>Control de gastos</h1><p class="sub">Liquidaciones numeradas por fecha.</p><div class="bt" style="margin:0 0 12px"><button class="b ${GV==='l'?'p':''}" data-v="l">Liquidaciones</button><button class="b ${GV==='s'?'p':''}" data-v="s">Resúmenes</button><button class="b p" id="nl" style="margin-left:auto">+ Nueva liquidación</button></div><div id="gb"></div>`;
+  v.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{GV=b.dataset.v;vGas(v)});
+  $('#nl').onclick=()=>{const t=today();DB.liq.push({id:uid(),nombre:'',desde:t,hasta:t,rec:null,recF:'',items:[{id:uid(),liq:'',f:t,d:'',doc:'',c:'',m:0,x:false}],_rm:[],_new:1});GV='l';vGas(v)};
+  GV==='l'?lq($('#gb')):sm($('#gb'))}
+function lq(box){const cats=[...new Set(DB.gas.concat(DB.liq.flatMap(l=>l.items)).map(i=>i.c).filter(Boolean))].sort();
+  box.innerHTML=`<datalist id="cl">${cats.map(c=>`<option>${esc(c)}`).join('')}</datalist>`+sortL().map(l=>`<details data-l="${l.id}" ${l._new?'open':''}><summary>${numL(l)} · ${esc(l.nombre||'Liquidación')} · ${esc(l.desde)} → ${esc(l.hasta)} · ${l.items.length} gastos · <span id="t-${l.id}">${usd(totL(l))}</span></summary><div class="in">
+  <div class="g"><div><label>Nombre</label><input data-h="nombre" value="${esc(l.nombre)}"></div><div><label>Desde</label><input type="date" data-h="desde" value="${esc(l.desde)}"></div><div><label>Hasta</label><input type="date" data-h="hasta" value="${esc(l.hasta)}"></div><div><label>Recibido $</label><input type="number" step="0.01" data-h="rec" value="${l.rec??''}"></div><div><label>Fecha recibido</label><input data-h="recF" value="${esc(l.recF)}"></div></div>
+  <div class="w"><table><tr><th>#</th><th>Detalle</th><th>Doc.</th><th>Fecha</th><th>Categoría</th><th>Monto</th><th>Excl.</th><th></th></tr>${l.items.map((i,k)=>`<tr data-i="${k}"><td>${k+1}</td><td><input data-k="d" value="${esc(i.d)}"></td><td><input data-k="doc" value="${esc(i.doc)}"></td><td><input type="date" data-k="f" value="${esc(i.f)}"></td><td><input data-k="c" list="cl" value="${esc(i.c)}"></td><td><input type="number" step="0.01" data-k="m" value="${i.m}"></td><td><input type="checkbox" data-k="x" ${i.x?'checked':''} style="width:auto;min-width:0"></td><td><button class="b s" data-a="di">✕</button></td></tr>`).join('')}</table></div>
+  <div class="tot"><span>TOTAL</span><span id="s-${l.id}">${usd(totL(l))}</span></div><div id="dp-${l.id}">${dsp(l)}</div>
+  <div class="bt"><button class="b" data-a="ai">+ Agregar gasto</button><button class="b p" data-a="sv">Guardar liquidación</button><button class="b d" data-a="dl" style="margin-left:auto">Eliminar liquidación</button></div></div></details>`).join('')||'<p class="mu">Sin liquidaciones.</p>';
+  box.querySelectorAll('details').forEach(dt=>{const l=DB.liq.find(x=>x.id===dt.dataset.l);
+    dt.addEventListener('input',e=>{const t=e.target;if(t.dataset.h){l[t.dataset.h]=t.dataset.h==='rec'?(t.value===''?null:+t.value):t.value}
+      else if(t.dataset.k){const i=l.items[+t.closest('tr').dataset.i],k=t.dataset.k;i[k]=k==='m'?+t.value||0:k==='x'?t.checked:t.value}
+      $('#t-'+l.id).textContent=$('#s-'+l.id).textContent=usd(totL(l));$('#dp-'+l.id).innerHTML=dsp(l)});
+    dt.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;
+      if(a==='ai'){l.items.push({id:uid(),liq:l.id,f:l.hasta||today(),d:'',doc:'',c:'',m:0,x:false});l._new=1;return vGas($('#v'))}
+      if(a==='di'){const i=l.items.splice(+b.closest('tr').dataset.i,1)[0];if(i.liq)l._rm.push(i.id);l._new=1;return vGas($('#v'))}
+      if(a==='sv'){const hd={id:l.id,nombre:l.nombre,desde:l.desde,hasta:l.hasta,rec:l.rec??'',recF:l.recF};
+        if(!l.desde||!l.hasta)return st('Indica las fechas desde y hasta.','e');
+        const it=l.items.map(i=>({...i,liq:l.id}));
+        if(await guardar('LIQUIDACIONES',[hd])&&await guardar('GASTOS',it)){if(l._rm.length)await borrar('GASTOS',l._rm);l._rm=[];l._new=0;l.items=it;vGas($('#v'))}return}
+      if(a==='dl'){if(!b.dataset.ok){b.dataset.ok=1;b.textContent='¿Seguro? Toca de nuevo';return}
+        const ids=l.items.map(i=>i.id).concat(l._rm);if((!ids.length||await borrar('GASTOS',ids))&&await borrar('LIQUIDACIONES',[l.id])){DB.liq=DB.liq.filter(x=>x!==l);vGas($('#v'))}}})})}
+const dsp=l=>l.rec==null?'':`<div class="tot" style="background:var(--sf);color:var(--ink);font-size:15px"><span>Recibido ${esc(l.recF)}</span><span>${usd(l.rec)}</span></div><div class="tot" style="font-size:15px"><span>DISPONIBLE</span><span>${usd(l.rec-totL(l))}</span></div>`;
+function sm(box){let a=[];sortL().forEach(l=>l.items.forEach(i=>{if(!i.x&&+i.m)a.push({...i,f:i.f||l.desde,ln:numL(l)})}));const T=a.reduce((s,i)=>s+i.m,0);
+  const grp=fn=>Object.entries(a.reduce((g,i)=>{const k=fn(i);g[k]=(g[k]||0)+i.m;return g},{}));
+  const sec=(t,L,srt)=>{const mx=Math.max(0,...L.map(x=>x[1]));return`<div class="card"><h2>${t}</h2>${L.sort(srt).map(([k,m])=>`<div style="display:grid;grid-template-columns:160px 1fr 90px 50px;gap:8px;align-items:center;padding:3px 0"><span>${esc(k)}</span><div class="bar"><i style="width:${mx?m/mx*100:0}%"></i></div><b class="r">${usd(m)}</b><span class="mu">${T?(m/T*100).toFixed(1):0}%</span></div>`).join('')||'<p class="mu">Sin datos</p>'}</div>`};
+  const top=a.slice().sort((x,y)=>y.m-x.m).slice(0,10);
+  box.innerHTML=`<div class="g"><div class="k"><b>${usd(T)}</b><span>Total gastado</span></div><div class="k"><b>${a.length}</b><span>N° de gastos</span></div><div class="k"><b>${usd(a.length?T/a.length:0)}</b><span>Promedio por gasto</span></div></div><p class="mu">Los gastos marcados “Excl.” no se cuentan.</p>`+
+  sec('Gasto por categoría',grp(i=>i.c||'Sin categoría'),(x,y)=>y[1]-x[1])+sec('Gasto por mes',grp(i=>i.f.slice(0,7)),(x,y)=>x[0]<y[0]?-1:1)+sec('Gasto por liquidación',grp(i=>'N° '+i.ln),(x,y)=>x[0]<y[0]?-1:1)+
+  `<div class="card"><h2>Los 10 gastos más grandes</h2><div class="w"><table>${top.map(x=>`<tr><td>${x.ln}</td><td>${esc(x.f)}</td><td>${esc(x.d)}</td><td>${esc(x.c)}</td><td class="r"><b>${usd(x.m)}</b></td></tr>`).join('')}</table></div></div>`}
+/* ===== Configuración ===== */
+function vCfg(v){const c=DB.cfg;
+  v.innerHTML=`<h1>Configuración</h1><div class="card"><h2>Conexión con Google Sheets</h2><p class="mu">Se guarda solo en este dispositivo. Los datos del negocio viven únicamente en Google Sheets.</p><div class="g"><div><label>URL de la aplicación web (Apps Script)</label><input id="cu" value="${esc(CN.url)}" placeholder="https://script.google.com/macros/s/.../exec"></div><div><label>Token</label><input id="ct" type="password" value="${esc(CN.token)}"></div></div>
+  <div class="bt"><button class="b p" id="cs">Guardar y probar conexión</button></div><p id="cm"></p></div>
+  <div class="card"><h2>Precios del cotizador</h2><div class="g"><div><label>Precio por cm de arco (USD)</label><input type="number" step="any" id="p1" value="${c.arcPrice}"></div><div><label>Precio por cm de bloque (USD)</label><input type="number" step="any" id="p2" value="${c.blockPrice}"></div><div><label>Adicional al grosor del bloque (cm)</label><input type="number" step="any" id="p3" value="${c.blockExtra}"></div></div>
+  <div class="bt"><button class="b p" id="ps">Guardar precios</button><button class="b" id="pr">Restaurar originales (5.21 / 3.52 / 10)</button></div></div>
+  <div class="card"><h2>Listas de ventas</h2><div class="g"><div><label>Vendedores (uno por línea)</label><textarea id="lv" rows="5">${esc(DB.lis.vendedores.join('\n'))}</textarea></div><div><label>Formas de pago (una por línea)</label><textarea id="lp" rows="5">${esc(DB.lis.pagos.join('\n'))}</textarea></div></div><div class="bt"><button class="b p" id="ls">Guardar listas</button></div></div>
+  <div class="card"><h2>Verificación de fórmulas (pruebas del archivo original)</h2><div id="tst"></div></div>`;
+  $('#cs').onclick=async()=>{CN={url:$('#cu').value.trim(),token:$('#ct').value.trim()};localStorage.setItem('arq_cn',JSON.stringify(CN));
+    try{await api('ping','');$('#cm').innerHTML='<b class="ok">Conexión correcta ✓ (pestañas creadas)</b>';await cargar();vCfg(v)}catch(e){$('#cm').innerHTML='<b class="er">'+esc(e.message)+'</b>'}};
+  $('#ps').onclick=async()=>{const k=['arcPrice','blockPrice','blockExtra'],n=[$('#p1').value,$('#p2').value,$('#p3').value];if(n.some(x=>chk(x,1)))return st('Valores inválidos','e');
+    const r={id:'cfg',arcPrice:+n[0],blockPrice:+n[1],blockExtra:+n[2]};if(await guardar('CONFIG_PRECIOS',[r]))DB.cfg={arcPrice:r.arcPrice,blockPrice:r.blockPrice,blockExtra:r.blockExtra}};
+  $('#pr').onclick=async()=>{if(await guardar('CONFIG_PRECIOS',[{id:'cfg',...DEF}])){DB.cfg={...DEF};vCfg(v)}};
+  $('#ls').onclick=async()=>{const f=s=>[...new Set(s.split('\n').map(x=>x.trim().toUpperCase()).filter(Boolean))],l={vendedores:f($('#lv').value),pagos:f($('#lp').value)};
+    if(await guardar('LISTAS',[{id:'cfg',vendedores:JSON.stringify(l.vendedores),pagos:JSON.stringify(l.pagos)}]))DB.lis=l};
+  const rc={arcPrice:5.21,blockPrice:3.52,blockExtra:10},a=calcArc({mode:'internal',thick:'10',width:'3.10',inner:'',bthick:'20'},rc),w=sumWin([{p:25,q:2},{p:40,q:2},{p:15,q:2},{p:161.51,q:1}]);
+  $('#tst').innerHTML=[['Arco 5.21×10×3.10 = $161.51',usd(a.arc)==='$161.51'],['Bloque esperado por la prueba original: $218.24 (fórmula programada da '+usd(a.block)+')',usd(a.block)==='$218.24'],['Total esperado: $379.75 (da '+usd(a.total)+')',usd(a.total)==='$379.75'],['Ventana de ejemplo $321.51',usd(w)==='$321.51']].map(t=>`<div class="${t[1]?'ok':'er'}">${t[1]?'✔':'✘'} ${t[0]}</div>`).join('')+'<p class="mu">Las pruebas ✘ del bloque ya fallaban en tu archivo original: el código suma 10 cm al largo del bloque y la prueba no. No se modificó la fórmula; confirma cuál es la correcta.</p>'}
+go('home');cargar();
+</script></body></html>
