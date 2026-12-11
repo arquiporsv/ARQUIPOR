@@ -42,21 +42,23 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const fx=n=>String(Math.round(n*1e6)/1e6),uid=()=>'r'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const N=v=>v===''||v==null?NaN:Number(v),today=()=>new Date().toISOString().slice(0,10);
 /* ===== Conexión (la URL y el token se guardan solo en este dispositivo, la información va a Google Sheets) ===== */
-let CN={url:'',token:''};try{CN=JSON.parse(localStorage.getItem('arq_cn'))||CN}catch(e){}
+/* >>> Pega aquí la URL de tu Apps Script (no es secreta; el acceso lo protege el usuario y la contraseña) <<< */
+const FIXED={url:'https://script.google.com/macros/s/AKfycbyovxT6QfV_y52ErZL3x4jqYpagF-_B_jdt3SoV7WIVPUoBRZAD4KQIHKXFnCd65ehd/exec'};
+let CN={url:FIXED.url,token:''};try{if(!FIXED.url)CN.url=localStorage.getItem('arq_url')||'';CN.token=localStorage.getItem('arq_ses')||''}catch(e){}
 function st(t,k){const e=$('#st');e.textContent=t;e.className=k||'';if(k==='o')setTimeout(()=>{if(e.textContent===t)st('')},2500)}
 async function api(action,sheet,p={}){
-  if(!CN.url||!CN.token)throw new Error('Falta configurar la conexión (menú Configuración).');
+  if(!CN.url)throw new Error('Falta la URL del servicio.');if(action!=='login'&&!CN.token){login();throw new Error('Inicia sesión.')}
   let r;try{r=await fetch(CN.url,{method:'POST',body:JSON.stringify({token:CN.token,action,sheet,...p})})}
   catch(e){throw new Error('Sin conexión con Google Sheets. Los datos NO se guardaron.')}
   const j=await r.json().catch(()=>({ok:false,error:'Respuesta no válida del servicio'}));
-  if(!j.ok)throw new Error(j.error);return j}
+  if(!j.ok){if(j.auth){CN.token='';localStorage.removeItem('arq_ses');login('Tu sesión venció. Entra de nuevo.')}throw new Error(j.error)}return j}
 async function guardar(sheet,rows){try{await api('save',sheet,{rows});st('Guardado en Google Sheets ✓','o');return true}catch(e){st('Error: '+e.message,'e');return false}}
 async function borrar(sheet,ids){try{await api('delete',sheet,{ids});st('Eliminado ✓','o');return true}catch(e){st('Error: '+e.message,'e');return false}}
 /* ===== Estado ===== */
 const DEF={arcPrice:5.21,blockPrice:3.52,blockExtra:10};
 let DB={cfg:{...DEF},cot:[],ven:[],lis:{vendedores:[],pagos:['EFECTIVO','TARJETA','TRANSFERENCIA','CHEQUE','CRÉDITO']},liq:[],gas:[]},loaded=false;
 async function cargar(){
-  if(!CN.url){st('Configura la conexión para usar el sistema.','w');return}
+  if(!CN.url||!CN.token){login();return}
   try{st('Cargando datos…','w');
     const [c,co,ve,li,lq,ga]=await Promise.all(['CONFIG_PRECIOS','COTIZACIONES','VENTAS','LISTAS','LIQUIDACIONES','GASTOS'].map(s=>api('list',s)));
     if(c.rows[0])DB.cfg={arcPrice:+c.rows[0].arcPrice,blockPrice:+c.rows[0].blockPrice,blockExtra:+c.rows[0].blockExtra};
@@ -76,8 +78,8 @@ const DR=()=>[{n:'Moldura',p:'',q:1},{n:'Columna',p:'',q:2},{n:'Capitel',p:'',q:
 let rows=DR(),A={mode:'internal',thick:'',width:'',inner:'',bthick:'',man:false};
 /* ===== Navegación ===== */
 const M=[['home','Inicio'],['arc','Arcos y bloques'],['win','Ventanas'],['ven','Ventas'],['gas','Gastos'],['cfg','Configuración']];let cur='home';
-function go(id){cur=id;$('#nav').innerHTML=M.map(m=>`<button data-i="${m[0]}" class="${m[0]===id?'on':''}">${m[1]}</button>`).join('');
-  $('#nav').querySelectorAll('button').forEach(b=>b.onclick=()=>go(b.dataset.i));({home:vHome,arc:vArc,win:vWin,ven:vVen,gas:vGas,cfg:vCfg})[id]($('#v'));scrollTo(0,0)}
+function go(id){cur=id;$('#nav').innerHTML=M.map(m=>`<button data-i="${m[0]}" class="${m[0]===id?'on':''}">${m[1]}</button>`).join('')+'<button id="lo" style="margin-top:12px;opacity:.6">Cerrar sesión</button>';
+  $('#nav').querySelectorAll('button[data-i]').forEach(b=>b.onclick=()=>go(b.dataset.i));$('#lo').onclick=()=>{localStorage.removeItem('arq_ses');CN.token='';DB.ven=[];DB.liq=[];DB.gas=[];DB.cot=[];login('Sesión cerrada')};({home:vHome,arc:vArc,win:vWin,ven:vVen,gas:vGas,cfg:vCfg})[id]($('#v'));scrollTo(0,0)}
 function histHTML(t){const l=DB.cot.filter(h=>h.tipo===t).sort((a,b)=>b.fecha.localeCompare(a.fecha));
   return l.length?`<div class="w"><table><tr><th>Fecha</th><th>Detalle</th><th class="r">Total</th><th></th></tr>${l.map(h=>`<tr><td>${esc(h.fecha.slice(0,16).replace('T',' '))}</td><td>${esc(h.detalle)}</td><td class="r"><b>${usd(h.total)}</b></td><td><button class="b s d" data-dc="${h.id}">Eliminar</button></td></tr>`).join('')}</table></div>`:'<p class="mu">Sin cálculos guardados.</p>'}
 function bindH(box,t){box.innerHTML=histHTML(t);box.querySelectorAll('[data-dc]').forEach(b=>b.onclick=async()=>{if(await borrar('COTIZACIONES',[b.dataset.dc])){DB.cot=DB.cot.filter(x=>x.id!==b.dataset.dc);bindH(box,t)}})}
@@ -205,14 +207,14 @@ function sm(box){let a=[];sortL().forEach(l=>l.items.forEach(i=>{if(!i.x&&+i.m)a
   `<div class="card"><h2>Los 10 gastos más grandes</h2><div class="w"><table>${top.map(x=>`<tr><td>${x.ln}</td><td>${esc(x.f)}</td><td>${esc(x.d)}</td><td>${esc(x.c)}</td><td class="r"><b>${usd(x.m)}</b></td></tr>`).join('')}</table></div></div>`}
 /* ===== Configuración ===== */
 function vCfg(v){const c=DB.cfg;
-  v.innerHTML=`<h1>Configuración</h1><div class="card"><h2>Conexión con Google Sheets</h2><p class="mu">Se guarda solo en este dispositivo. Los datos del negocio viven únicamente en Google Sheets.</p><div class="g"><div><label>URL de la aplicación web (Apps Script)</label><input id="cu" value="${esc(CN.url)}" placeholder="https://script.google.com/macros/s/.../exec"></div><div><label>Token</label><input id="ct" type="password" value="${esc(CN.token)}"></div></div>
-  <div class="bt"><button class="b p" id="cs">Guardar y probar conexión</button></div><p id="cm"></p></div>
+  v.innerHTML=`<h1>Configuración</h1><div class="card"><h2>Conexión con Google Sheets</h2><p class="mu">Los datos del negocio viven únicamente en Google Sheets. El acceso se valida en el servidor con tu usuario y contraseña.</p><div class="g"><div><label>URL de la aplicación web (Apps Script)</label><input id="cu" ${FIXED.url?'disabled':''} value="${esc(CN.url)}" placeholder="https://script.google.com/macros/s/.../exec"></div></div>
+  <div class="bt"><button class="b p" id="cs">Probar conexión</button></div><p id="cm"></p></div>
   <div class="card"><h2>Precios del cotizador</h2><div class="g"><div><label>Precio por cm de arco (USD)</label><input type="number" step="any" id="p1" value="${c.arcPrice}"></div><div><label>Precio por cm de bloque (USD)</label><input type="number" step="any" id="p2" value="${c.blockPrice}"></div><div><label>Adicional al grosor del bloque (cm)</label><input type="number" step="any" id="p3" value="${c.blockExtra}"></div></div>
   <div class="bt"><button class="b p" id="ps">Guardar precios</button><button class="b" id="pr">Restaurar originales (5.21 / 3.52 / 10)</button></div></div>
   <div class="card"><h2>Listas de ventas</h2><div class="g"><div><label>Vendedores (uno por línea)</label><textarea id="lv" rows="5">${esc(DB.lis.vendedores.join('\n'))}</textarea></div><div><label>Formas de pago (una por línea)</label><textarea id="lp" rows="5">${esc(DB.lis.pagos.join('\n'))}</textarea></div></div><div class="bt"><button class="b p" id="ls">Guardar listas</button></div></div>
   <div class="card"><h2>Verificación de fórmulas (pruebas del archivo original)</h2><div id="tst"></div></div>`;
-  $('#cs').onclick=async()=>{CN={url:$('#cu').value.trim(),token:$('#ct').value.trim()};localStorage.setItem('arq_cn',JSON.stringify(CN));
-    try{await api('ping','');$('#cm').innerHTML='<b class="ok">Conexión correcta ✓ (pestañas creadas)</b>';await cargar();vCfg(v)}catch(e){$('#cm').innerHTML='<b class="er">'+esc(e.message)+'</b>'}};
+  $('#cs').onclick=async()=>{if(!FIXED.url){CN.url=$('#cu').value.trim();localStorage.setItem('arq_url',CN.url)}
+    try{await api('ping','');$('#cm').innerHTML='<b class="ok">Conexión correcta ✓ (sesión activa)</b>';await cargar();vCfg(v)}catch(e){$('#cm').innerHTML='<b class="er">'+esc(e.message)+'</b>'}};
   $('#ps').onclick=async()=>{const k=['arcPrice','blockPrice','blockExtra'],n=[$('#p1').value,$('#p2').value,$('#p3').value];if(n.some(x=>chk(x,1)))return st('Valores inválidos','e');
     const r={id:'cfg',arcPrice:+n[0],blockPrice:+n[1],blockExtra:+n[2]};if(await guardar('CONFIG_PRECIOS',[r]))DB.cfg={arcPrice:r.arcPrice,blockPrice:r.blockPrice,blockExtra:r.blockExtra}};
   $('#pr').onclick=async()=>{if(await guardar('CONFIG_PRECIOS',[{id:'cfg',...DEF}])){DB.cfg={...DEF};vCfg(v)}};
@@ -220,5 +222,11 @@ function vCfg(v){const c=DB.cfg;
     if(await guardar('LISTAS',[{id:'cfg',vendedores:JSON.stringify(l.vendedores),pagos:JSON.stringify(l.pagos)}]))DB.lis=l};
   const rc={arcPrice:5.21,blockPrice:3.52,blockExtra:10},a=calcArc({mode:'internal',thick:'10',width:'3.10',inner:'',bthick:'20'},rc),w=sumWin([{p:25,q:2},{p:40,q:2},{p:15,q:2},{p:161.51,q:1}]);
   $('#tst').innerHTML=[['Arco 5.21×10×3.10 = $161.51',usd(a.arc)==='$161.51'],['Bloque esperado por la prueba original: $218.24 (fórmula programada da '+usd(a.block)+')',usd(a.block)==='$218.24'],['Total esperado: $379.75 (da '+usd(a.total)+')',usd(a.total)==='$379.75'],['Ventana de ejemplo $321.51',usd(w)==='$321.51']].map(t=>`<div class="${t[1]?'ok':'er'}">${t[1]?'✔':'✘'} ${t[0]}</div>`).join('')+'<p class="mu">Las pruebas ✘ del bloque ya fallaban en tu archivo original: el código suma 10 cm al largo del bloque y la prueba no. No se modificó la fórmula; confirma cuál es la correcta.</p>'}
+function login(msg){if($('#lg'))return;const d=document.createElement('div');d.id='lg';d.style.cssText='position:fixed;inset:0;z-index:20;background:var(--bg);display:grid;place-items:center;padding:16px';
+d.innerHTML=`<form class="card" style="width:min(360px,100%)"><div class="logo" style="color:var(--br);padding:0 0 12px">ARQUIPOR</div><p class="${msg?'er':'mu'}" id="lm">${esc(msg||'Inicia sesión para continuar')}</p>${CN.url?'':'<label>URL del servicio (Apps Script)</label><input id="lurl" placeholder="https://script.google.com/macros/s/.../exec"><div style="height:8px"></div>'}<label>Usuario</label><input id="lu" autocomplete="username" autocapitalize="none"><label style="margin-top:8px">Contraseña</label><input id="lp2" type="password" autocomplete="current-password"><div class="bt"><button class="b p" style="width:100%">Entrar</button></div></form>`;
+d.querySelector('form').onsubmit=async e=>{e.preventDefault();const m=$('#lm');m.className='mu';m.textContent='Verificando…';
+ if($('#lurl')){CN.url=$('#lurl').value.trim();localStorage.setItem('arq_url',CN.url)}
+ try{const j=await api('login','',{user:$('#lu').value.trim(),pass:$('#lp2').value});CN.token=j.token;localStorage.setItem('arq_ses',j.token);d.remove();st('');await cargar()}catch(x){m.className='er';m.textContent=x.message}};
+document.body.appendChild(d)}
 go('home');cargar();
 </script></body></html>
