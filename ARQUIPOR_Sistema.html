@@ -128,7 +128,7 @@ let token=localStorage.getItem('arq_ses')||'',ready=false,prices={arcPrice:5.21,
 async function api(action,sheet,p={}){const r=await fetch(URL,{method:'POST',body:JSON.stringify({action,sheet,token,...p})});const j=await r.json();if(!j.ok)throw Error(j.error||'Error del servicio');return j;}
 async function save(r){await api('save','VENTAS',{rows:[r]});}
 async function del(id){await api('delete','VENTAS',{ids:[id]});}
-async function init(){if(!token)return login();try{const [v,l,c,q,h,g]=await Promise.all(['VENTAS','LISTAS','CONFIG_PRECIOS','COTIZACIONES','LIQUIDACIONES','GASTOS'].map(s=>api('list',s)));recs=v.rows.map(r=>({...r,n:+r.n,total:+r.total,gc:bool(r.gc)}));if(l.rows[0])cfg={v:JSON.parse(l.rows[0].vendedores||'[]'),p:JSON.parse(l.rows[0].pagos||'[]')};if(c.rows[0])prices=Object.fromEntries(Object.keys(prices).map(k=>[k,+c.rows[0][k]]));quotes=q.rows;liqs=h.rows;expenses=g.rows.map(r=>({...r,m:+r.m,x:bool(r.x)}));ready=true;mem=true;$('#st').textContent='Google Sheets conectado';renderAll();extra('home');}catch(e){login(e.message);}}
+async function init(){if(!token)return login();try{const [v,l,c,q,h,g]=await Promise.all(['VENTAS','LISTAS','CONFIG_PRECIOS','COTIZACIONES','LIQUIDACIONES','GASTOS'].map(s=>api('list',s)));recs=v.rows.map(r=>({...r,fecha:parseDate(r.fecha),n:+r.n,total:+r.total,gc:bool(r.gc)}));if(l.rows[0])cfg={v:JSON.parse(l.rows[0].vendedores||'[]'),p:JSON.parse(l.rows[0].pagos||'[]')};if(c.rows[0])prices=Object.fromEntries(Object.keys(prices).map(k=>[k,+c.rows[0][k]]));quotes=q.rows;liqs=h.rows.map(r=>({...r,desde:parseDate(r.desde),hasta:parseDate(r.hasta),recF:parseDate(r.recF)||r.recF}));expenses=g.rows.map(r=>({...r,f:parseDate(r.f),m:+r.m,x:bool(r.x)}));ready=true;mem=true;$('#st').textContent='Google Sheets conectado';renderAll();extra('home');}catch(e){login(e.message);}}
 function bool(x){return x===true||/^(true|1|sí|si)$/i.test(String(x));}
 function login(msg='Inicia sesión'){ready=false;let d=document.createElement('div');d.style.cssText='position:fixed;inset:0;background:var(--bg);z-index:999;display:grid;place-items:center;padding:16px';d.innerHTML='<form class="card" style="width:min(380px,100%)"><h1>ARQUIPOR</h1><p></p><label>Usuario</label><input id="user" required><label>Contraseña</label><input id="pass" type="password" required><button class="btn pri">Entrar</button></form>';d.querySelector('p').textContent=msg;document.body.append(d);d.querySelector('form').onsubmit=async e=>{e.preventDefault();try{const j=await api('login','',{user:$('#user').value,pass:$('#pass').value});token=j.token;localStorage.setItem('arq_ses',token);d.remove();await init()}catch(e){d.querySelector('p').textContent=e.message}};}
 $('#logout').onclick=()=>{localStorage.removeItem('arq_ses');location.reload()};
@@ -139,7 +139,7 @@ function nextN(){return recs.reduce((m,r)=>Math.max(m,r.n||0),0)+1;}
 const F=[['fecha','Fecha','date'],['cliente','Cliente','text'],['dte','Número DTE','text'],['codigo','Código de generación','text'],['total','Total ($)','number'],['pago','Forma de pago','sel'],['vendedor','Vendedor','sel'],['comentarios','Comentarios','text'],['gc','Gran contribuyente','chk']];
 function buildForm(){
  $('#form').innerHTML=F.map(([k,l,t])=>`<div><label>${l}</label>`+(t==='sel'?`<select id="f_${k}"></select>`:t==='chk'?`<select id="f_${k}"><option value="0">No</option><option value="1">Sí</option></select>`:`<input id="f_${k}" type="${t}" ${t==='number'?'step="0.01"':''} ${k==='vendedor'?'list="vl"':''}>`)+'</div>').join('')+'<datalist id="vl"></datalist>';
- $('#f_fecha').value=new Date().toISOString().slice(0,10);
+ $('#f_fecha').value=parseDate(new Date());
 }
 $('#add').onclick=async()=>{
  const g=k=>$('#f_'+k).value.trim();
@@ -220,8 +220,15 @@ function fromDTE(j){
  const dte=id.numeroControl||'',tdte=id.tipoDte||'';
  return {fecha:id.fecEmi||'',cliente:(rc.nombre||rc.nombreComercial||(tdte==='01'?'CONSUMIDOR FINAL':'')).toString(),dte,codigo:(id.codigoGeneracion||j.codigoGeneracion||'').toUpperCase(),total,gc:ret>0,pago:'',vendedor:'',comentarios:''};
 }
-function parseDate(v){if(v instanceof Date&&!isNaN(v)){const d=new Date(v.getTime()+12*36e5);return d.toISOString().slice(0,10);}
- const s=String(v||'').trim();let m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[0];m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);return m?`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:'';}
+function parseDate(v){
+ const fmt=(y,m,d)=>{y=+y;m=+m;d=+d;const t=new Date(Date.UTC(y,m-1,d));return y>=1900&&t.getUTCFullYear()===y&&t.getUTCMonth()===m-1&&t.getUTCDate()===d?`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`:'';};
+ if(v instanceof Date&&!isNaN(v))return fmt(v.getFullYear(),v.getMonth()+1,v.getDate());
+ const s=String(v??'').trim();let m=s.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T| )/);if(m)return fmt(m[1],m[2],m[3]);
+ m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(m)return fmt(m[3],m[2],m[1]);
+ m=s.match(/^(?:[A-Za-z]{3} )?([A-Za-z]{3}) (\d{1,2}) (\d{4})(?: |$)/);if(m)return fmt(m[3],['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(m[1].toLowerCase())+1,m[2]);
+ return '';
+}
+
 async function addMany(L){let n=nextN(),ok=0,dup=0;const seen=new Set(recs.flatMap(r=>[r.dte,r.codigo]).filter(Boolean).map(U)),nw=[];for(const r of L){if(!r.fecha||!Number.isFinite(r.total))continue;if([r.dte,r.codigo].some(k=>k&&seen.has(U(k)))){dup++;continue;}[r.dte,r.codigo].filter(Boolean).forEach(k=>seen.add(U(k)));nw.push({...r,id:uid(),n:n++});}for(let i=0;i<nw.length;i+=50){const rows=nw.slice(i,i+50);await api('save','VENTAS',{rows});recs.push(...rows);ok+=rows.length;}await saveCfg([...listV(),...nw.map(r=>r.vendedor)],[...listP(),...nw.map(r=>r.pago)]);return {ok,dup};}
 $('#fj').onchange=async e=>{
  const L=[];let bad=0;
@@ -277,11 +284,11 @@ document.addEventListener('click',async e=>{
 $('#edl').onclick=()=>{const p=$('#lp');p.classList.toggle('hide');$('#lv').value=listV().join(String.fromCharCode(10));$('#lpg').value=listP().join(String.fromCharCode(10));};
 $('#slp').onclick=async()=>{const nl=String.fromCharCode(10);await saveCfg($('#lv').value.split(nl),$('#lpg').value.split(nl));$('#lp').classList.add('hide');$('#fmsg').textContent='Listas guardadas ✓';};
 $('#fj2').onchange=async e=>{const fs=[...e.target.files];
- if(fs.length===1){try{const j=JSON.parse(await fs[0].text());const r=fromDTE(Array.isArray(j)?j[0]:j);const set=(k,v)=>{$('#f_'+k).value=v;};set('fecha',parseDate(r.fecha)||r.fecha);set('cliente',r.cliente);set('dte',r.dte);set('codigo',r.codigo);set('total',r.total||'');set('gc',r.gc?'1':'0');$('#fmsg').textContent='Datos cargados del JSON. Elige vendedor y forma de pago y presiona Agregar venta.';}catch(_){$('#fmsg').textContent='No se pudo leer el JSON.';}}
+ if(fs.length===1){try{const j=JSON.parse(await fs[0].text());const r=fromDTE(Array.isArray(j)?j[0]:j);const set=(k,v)=>{$('#f_'+k).value=v;};set('fecha',parseDate(r.fecha));set('cliente',r.cliente);set('dte',r.dte);set('codigo',r.codigo);set('total',r.total||'');set('gc',r.gc?'1':'0');$('#fmsg').textContent='Datos cargados del JSON. Elige vendedor y forma de pago y presiona Agregar venta.';}catch(_){$('#fmsg').textContent='No se pudo leer el JSON.';}}
  else if(fs.length>1){const L=[];for(const f of fs){try{const j=JSON.parse(await f.text());(Array.isArray(j)?j:[j]).forEach(x=>L.push(fromDTE(x)));}catch(_){}}const r=await addMany(L);$('#fmsg').textContent=`Importados ${r.ok} documentos, ${r.dup} duplicados omitidos. Completa vendedor y forma de pago en la tabla.`;}
  e.target.value='';};
 const val=id=>$('#'+id).value, num=id=>+val(id), field=(id,l,v='',t='text')=>`<div><label>${l}</label><input id="${id}" type="${t}" step="any" value="${esc(v)}"></div>`, btn=(id,t)=>`<button class="btn pri" id="${id}">${t}</button>`;
-async function put(sheet,rows){await api('save',sheet,{rows});} const day=()=>new Date().toLocaleDateString('en-CA');
+async function put(sheet,rows){await api('save',sheet,{rows});} const day=()=>parseDate(new Date());
 let arc=0,wr=[['Moldura',0,1],['Columna',0,2],['Capitel',0,2],['Arco',0,1]];
 function extra(t){const v=$('#t-'+t);if(!v||!['home','arc','win','gas','cfg'].includes(t))return;
 if(t==='home'){v.innerHTML=`<h2>Panel principal</h2><div class="kpis">${[['Ventas',money(agg(recs).total)],['Gastos',money(expenses.filter(x=>!x.x).reduce((s,x)=>s+x.m,0))],['Cotizaciones',quotes.length],['Liquidaciones',liqs.length]].map(([k,x])=>`<div class="kpi"><b>${x}</b>${k}</div>`).join('')}</div>`;}
